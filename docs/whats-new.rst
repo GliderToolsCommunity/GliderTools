@@ -24,6 +24,14 @@ What's New
     - Dark count corrections for optical sensors(:pull:'110'). By 'Isabelle Giddy <https://github.com/isgiddy>'_.
 
 
+Unreleased
+----------
+
+Bug fixes
+~~~~~~~~~
+- Return a plain ``pandas.DataFrame`` from ``gt.load.seaglider_show_variables`` outside Jupyter notebook environments instead of unconditionally returning a ``Styler`` object (:issue:`133`). By `Junhao Chen <https://github.com/yisuanwang>`_.
+
+
 v2023.07.25 (2023/07/25)
 ------------------------
 
