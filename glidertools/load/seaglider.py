@@ -1,5 +1,7 @@
 #!/usr/bin/env python
 
+import os
+
 import numpy as np
 
 from netCDF4 import Dataset
@@ -11,18 +13,54 @@ from ..helpers import GliderToolsWarning
 # TODO: when dims merge dives are sometimes taken from the wrong dataframe
 
 
+def _in_notebook():
+    """Return True when running inside a Jupyter-like notebook environment."""
+    try:
+        from IPython import get_ipython
+    except ImportError:
+        return False
+
+    shell = get_ipython()
+    if shell is None:
+        return False
+
+    shell_name = shell.__class__.__name__
+    return shell_name == "ZMQInteractiveShell" or "google.colab" in str(type(shell))
+
+
 def process_files(file_str):
     from glob import glob
 
-    if isinstance(file_str, str):
-        files = np.sort(glob(file_str))
+    if isinstance(file_str, (str, os.PathLike)):
+        files = np.sort(glob(os.fspath(file_str)))
+    else:
+        files = np.sort([os.fspath(f) for f in file_str])
 
     if len(files) < 1:
         raise FileNotFoundError("The provided string is not a file path")
     return files
 
 
-def show_variables(files):
+def show_variables(files, style=None):
+    """Display available variables from a Seaglider base station netCDF file.
+
+    Parameters
+    ----------
+    files : str, path-like, or sequence of str/path-like
+        Glob pattern or list of Seaglider netCDF file paths. Metadata is read
+        from the middle file after sorting.
+    style : bool or None, default None
+        Whether to return a styled ``pandas.io.formats.style.Styler`` object.
+        When ``None`` (default), returns a ``Styler`` inside Jupyter-like
+        notebook environments and a plain ``pandas.DataFrame`` in terminal or
+        script sessions.
+
+    Returns
+    -------
+    pandas.DataFrame or pandas.io.formats.style.Styler
+        Table of variables indexed by ``name`` with columns ``dims``,
+        ``units``, and ``comment``.
+    """
     from pandas import DataFrame
 
     files = process_files(files)
@@ -32,32 +70,33 @@ def show_variables(files):
     file = files[i]
     print("information is based on file: {}".format(file))
 
-    variables = Dataset(file).variables
     info = {}
-    for i, key in enumerate(variables):
-        var = variables[key]
-        info[i] = {
-            "name": key,
-            "dims": var.dimensions[0] if len(var.dimensions) == 1 else "string",
-            "units": "" if not hasattr(var, "units") else var.units,
-            "comment": "" if not hasattr(var, "comment") else var.comment,
-        }
+    with Dataset(file) as nc:
+        variables = nc.variables
+        for idx, key in enumerate(variables):
+            var = variables[key]
+            info[idx] = {
+                "name": key,
+                "dims": var.dimensions[0] if len(var.dimensions) == 1 else "string",
+                "units": "" if not hasattr(var, "units") else var.units,
+                "comment": "" if not hasattr(var, "comment") else var.comment,
+            }
 
-    vars = DataFrame(info).T
-
-    dim = vars.dims
-    dim[dim.str.startswith("str")] = "string"
-    vars["dims"] = dim
-
-    vars = (
-        vars.sort_values(["dims", "name"])
+    vars_df = DataFrame(info).T
+    vars_df["dims"] = vars_df["dims"].where(
+        ~vars_df["dims"].str.startswith("str"), "string"
+    )
+    vars_df = (
+        vars_df.sort_values(["dims", "name"])
         .reset_index(drop=True)
         .loc[:, ["dims", "name", "units", "comment"]]
         .set_index("name")
-        .style
     )
 
-    return vars
+    use_style = _in_notebook() if style is None else style
+    if use_style:
+        return vars_df.style
+    return vars_df
 
 
 def check_var_in_ncfiles(files, key):
